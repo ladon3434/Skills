@@ -159,7 +159,13 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
  * of our own (close my editor first, reuse my editor) or a failed process query returns at once.
  * @returns {{ok: boolean, reason?: string, closeFirst?: number[], reuse?: number, snap?: object[], me?: object|null}}
  */
+/** Start beside another project's editor: asked by the caller, or by the person through UE_ALONGSIDE=1 for the whole run. */
+export function allowAlongside(asked, env = process.env) {
+	return Boolean(asked) || env.UE_ALONGSIDE === '1';
+}
+
 export function gate(kind, projectRoot, { wait = 0, editorTarget = true, alongside = false } = {}) {
+	alongside = allowAlongside(alongside);
 	const deadline = Date.now() + Math.max(0, Number(wait) || 0) * 1000;
 	let told = false;
 	for (;;) {
@@ -241,6 +247,9 @@ export function selftest() {
 		rmSync(dir, { recursive: true, force: true });
 	}
 
+	eq(allowAlongside(false, {}), false, 'no alongside unless asked');
+	eq(allowAlongside(false, { UE_ALONGSIDE: '1' }), true, 'UE_ALONGSIDE=1 lets every launch gate of the run start beside another project');
+	eq(allowAlongside(true, {}), true, 'the caller may ask for it');
 	eq(gatePlan('build', { wait: 5 }).length, 2, 'the dry-run plan names the check and the wait');
 	return fail;
 }
