@@ -75,7 +75,9 @@ lines and enabling the plugins — `references/epic-mcp-toolsets.md` §Ports and
 <skill>/scripts/ue-launch-editor.cmd --dry-run       :: verdicts and the exact command, launches nothing
 ```
 
-The script checks the ownership rule (my own already runs — `REUSED`) and the restore panel, writes the marker and
+The script checks the ownership rule (my own already runs — `REUSED`; next to another project's editor a headless
+one goes by itself and a GUI one only with `--alongside`, both only when the free RAM and commit charge it prints are
+enough), the project's port and the restore panel, writes the marker and
 waits for the server with the same log diagnosis as `editor-ready.sh`. The last line is the verdict
 `RESULT: launch OK|REUSED|REFUSED|FAILED|TIMEOUT`.
 

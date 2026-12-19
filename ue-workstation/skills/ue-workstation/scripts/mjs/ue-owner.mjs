@@ -30,7 +30,8 @@
 //
 // CLI (node ue-owner.mjs ...; exit 0 = allowed / found, 1 = refused, 2 = usage or the query failed):
 //   status [--project DIR]                 every editor and build on the machine with its state
-//   can-launch [--project DIR] [--alongside]
+//   can-launch [--project DIR] [--alongside] [--headless]   next to another project's editor: a headless one may
+//                                          go without --alongside; either needs free RAM and commit (freeMemory)
 //   can-stop <pid>
 //   can-build [--project DIR] [--game]     --game: a non-editor target (does not need the editor closed)
 //   claim <pid> [--project DIR]            write the marker for an editor this session just started
@@ -43,7 +44,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { freemem, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -342,20 +343,26 @@ export function builds(snap, me) {
  * is not mine — the machine keeps one editor at a time unless the person allowed `alongside`. A headless orphan
  * elsewhere is not a person's: the answer says to stop it first.
  */
-export function canLaunch(snap, me, projectRoot, { alongside = false } = {}) {
+export function canLaunch(snap, me, projectRoot, { alongside = false, headless = false, memory, env = process.env } = {}) {
 	const all = editors(snap, me);
 	const here = all.filter((e) => sameProject(e.project, projectRoot));
 	const mineHere = here.find((e) => e.state === 'mine');
 	if (mineHere) return { ok: false, reuse: mineHere.pid, reason: `this session already runs ${describeEditor(mineHere)} - use it, do not start a second one` };
 	if (here.length) return { ok: false, reason: `${here.map(describeEditor).join('; ')} - a second editor of the same project gets no MCP port and fights over the same files. Wait, or ask the person.` };
 	const elsewhere = all.filter((e) => e.state !== 'mine');
-	if (elsewhere.length && !alongside) {
+	if (elsewhere.length) {
 		const orphans = elsewhere.filter((e) => e.state === 'orphan' && !e.gui);
 		const blockers = elsewhere.filter((e) => !(e.state === 'orphan' && !e.gui));
-		const hint = blockers.length
-			? 'Not ours: wait until it closes, or start alongside only when the person said so (ue-launch-editor --alongside, or UE_ALONGSIDE=1 before a hand-typed command).'
-			: `Only ended agent sessions' headless editors: stop them first (ue-stop-editor --pid ${orphans.map((e) => e.pid).join(',')}).`;
-		return { ok: false, reason: `${elsewhere.map(describeEditor).join('; ')}. ${hint}` };
+		// A headless editor has no window to be mistaken for the person's and works in its own project; next to
+		// another project's editor it needs only its own port (the launcher checks it) and the memory for both.
+		if (!alongside && (!headless || !blockers.length)) {
+			const hint = blockers.length
+				? 'Not ours: wait until it closes, start a headless editor (ue-launch-editor --headless), or start a GUI one alongside only when the person said so (ue-launch-editor --alongside, or UE_ALONGSIDE=1 before a hand-typed command).'
+				: `Only ended agent sessions' headless editors: stop them first (ue-stop-editor --pid ${orphans.map((e) => e.pid).join(',')}).`;
+			return { ok: false, reason: `${elsewhere.map(describeEditor).join('; ')}. ${hint}` };
+		}
+		const short = memoryShortfall(memory === undefined ? freeMemory(env) : memory, { headless, env });
+		if (short) return { ok: false, reason: `${elsewhere.map(describeEditor).join('; ')} already runs, and ${short} - a second editor would starve both. Wait until it closes, or free memory.` };
 	}
 	const foreignBuild = builds(snap, me).find((b) => !b.mine);
 	if (foreignBuild) return { ok: false, reason: `a build that is not ours is running (UnrealBuildTool pid ${foreignBuild.pid}) - wait for it` };
@@ -384,6 +391,49 @@ export function canBuild(snap, me, projectRoot, { editorTarget = true } = {}) {
 	const other = here.filter((e) => !stoppable(e));
 	if (other.length) return { ok: false, reason: `${other.map(describeEditor).join('; ')} holds the module DLLs - not ours to close. Wait, or ask the person to close it.` };
 	return { ok: false, closeFirst: mine.map((e) => e.pid), reason: `${mine.map(describeEditor).join('; ')} holds the module DLLs - close it first (ue-stop-editor), in a SEPARATE tool call, then build.` };
+}
+
+// --- memory ------------------------------------------------------------------------------------------------------
+
+/**
+ * Free physical memory and free commit charge, in GB; commitGb is null where it cannot be read (not Windows, the
+ * query failed). Tests: `memory: {ramGb, commitGb}` in the UE_OWNER_FIXTURE file.
+ */
+export function freeMemory(env = process.env) {
+	if (env.UE_OWNER_FIXTURE) return readFixture(env)?.memory ?? null;
+	const ramGb = freemem() / 2 ** 30;
+	if (!IsWindows) return { ramGb, commitGb: null };
+	try {
+		const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+			'$o = Get-CimInstance Win32_OperatingSystem; "$($o.FreePhysicalMemory) $($o.FreeVirtualMemory)"'],
+		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 });
+		const [ramKb, commitKb] = out.trim().split(/\s+/).map(Number);
+		if (ramKb > 0 && commitKb > 0) return { ramGb: ramKb / 2 ** 20, commitGb: commitKb / 2 ** 20 };
+	} catch {
+		/* fall back to what node can read */
+	}
+	return { ramGb, commitGb: null };
+}
+
+/**
+ * The free memory a second editor needs next to a running one, in GB: a headless editor with PIE takes 4-6 GB, a GUI
+ * one more. UE_ALONGSIDE_MIN_RAM_GB / UE_ALONGSIDE_MIN_COMMIT_GB override both.
+ */
+export function alongsideMemoryFloor({ headless = false, env = process.env } = {}) {
+	return {
+		ramGb: Number(env.UE_ALONGSIDE_MIN_RAM_GB) > 0 ? Number(env.UE_ALONGSIDE_MIN_RAM_GB) : headless ? 6 : 8,
+		commitGb: Number(env.UE_ALONGSIDE_MIN_COMMIT_GB) > 0 ? Number(env.UE_ALONGSIDE_MIN_COMMIT_GB) : headless ? 8 : 12,
+	};
+}
+
+/** Why there is not enough memory for a second editor, or null when there is. */
+export function memoryShortfall(memory, { headless = false, env = process.env } = {}) {
+	if (!memory || !(memory.ramGb >= 0)) return 'the free memory cannot be read';
+	const floor = alongsideMemoryFloor({ headless, env });
+	const gb = (x) => `${x.toFixed(1)} GB`;
+	if (memory.ramGb < floor.ramGb) return `only ${gb(memory.ramGb)} of RAM is free (a ${headless ? 'headless' : 'GUI'} editor needs ${gb(floor.ramGb)})`;
+	if (memory.commitGb != null && memory.commitGb < floor.commitGb) return `only ${gb(memory.commitGb)} of commit charge is free (a ${headless ? 'headless' : 'GUI'} editor needs ${gb(floor.commitGb)})`;
+	return null;
 }
 
 // --- ports and windows -------------------------------------------------------------------------------------------
@@ -490,7 +540,16 @@ export function selftest() {
 	eq(canStop(snap, me, 102).notEditor, true, 'a non-editor pid passes');
 	eq(canLaunch(snap, me, A).reuse, 300, 'launch while my editor of this project runs -> reuse it');
 	eq(canLaunch(snap, me, join(root, 'ProjC')).ok, false, 'launch while another project has a person\'s editor -> wait');
-	eq(canLaunch(snap, me, join(root, 'ProjC'), { alongside: true }).ok, true, 'alongside when the person allowed it');
+	const plenty = { ramGb: 13, commitGb: 20 }, tight = { ramGb: 3, commitGb: 20 }, noCommit = { ramGb: 13, commitGb: 4 };
+	const C = join(root, 'ProjC');
+	eq(canLaunch(snap, me, C, { alongside: true, memory: plenty, env: {} }).ok, true, 'alongside when the person allowed it');
+	eq(canLaunch(snap, me, C, { alongside: true, memory: tight, env: {} }).ok, false, 'alongside, but RAM is short');
+	eq(canLaunch(snap, me, C, { headless: true, memory: plenty, env: {} }).ok, true, 'headless next to another project\'s editor without asking');
+	eq(canLaunch(snap, me, C, { headless: true, memory: tight, env: {} }).ok, false, 'headless, but RAM is short');
+	eq(canLaunch(snap, me, C, { headless: true, memory: noCommit, env: {} }).ok, false, 'headless, but commit charge is short');
+	eq(canLaunch(snap, me, C, { headless: true, memory: null, env: {} }).ok, false, 'headless, free memory unreadable');
+	eq(canLaunch(snap, me, C, { headless: true, memory: tight, env: { UE_ALONGSIDE_MIN_RAM_GB: '2' } }).ok, true, 'the floor is overridable');
+	eq(canLaunch(snap, me, A, { headless: true, memory: plenty, env: {} }).reuse, 300, 'headless never means a second editor of the same project');
 	eq(canBuild(snap, me, A).ok, false, 'editor build while an editor of the project runs');
 	eq(canBuild(snap, me, B, { editorTarget: false }).ok, true, 'my own build does not block me; a game target ignores editors');
 	const other = whoAmI(snap, 200);
@@ -564,7 +623,7 @@ function cli(argv) {
 		}
 		case 'can-launch':
 			if (!project) { console.log('no project found (--project DIR)'); return 2; }
-			return say(canLaunch(snap, me, project, { alongside: flag('--alongside') }));
+			return say(canLaunch(snap, me, project, { alongside: flag('--alongside'), headless: flag('--headless') }));
 		case 'can-stop':
 			if (!/^\d+$/.test(arg ?? '')) { console.log('usage: can-stop <pid>'); return 2; }
 			return say(canStop(snap, me, Number(arg)));

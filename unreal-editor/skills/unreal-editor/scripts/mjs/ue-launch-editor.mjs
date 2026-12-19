@@ -7,13 +7,16 @@
 //   --headless     UnrealEditor-Cmd with -RenderOffScreen (Slate and the viewport stay alive) instead of the GUI
 //   --no-throttle  the editor keeps full frame rate in the background (time-dependent PIE checks: a background
 //                  editor otherwise runs at ~3 fps and short windows such as combo input slip by)
-//   --alongside    start even though another project's editor that is not ours runs - ONLY when the person said so
+//   --alongside    start a GUI editor even though another project's editor that is not ours runs - ONLY when the
+//                  person said so. A --headless editor goes next to another project's editor without it.
 //   --timeout S    how long to wait for the server (default 240: a cold boot on a file DDC takes 3-4 minutes)
 //   --no-wait      start, record the marker, return
 //   --dry-run      print the verdicts and the exact command, start nothing
 //
 // Refuses (exit 1) while: an editor of this project runs (this session's -> REUSED, exit 0), an editor of another
-// project runs that is not ours, a build that is not ours runs, the restore panel is pending
+// project runs that is not ours (unless --headless or --alongside), there is not enough free RAM or commit charge for
+// a second editor next to a running one (UE_ALONGSIDE_MIN_RAM_GB / UE_ALONGSIDE_MIN_COMMIT_GB, default 6/8 GB
+// headless, 8/12 GB GUI), the project's MCP port is taken, a build that is not ours runs, the restore panel is pending
 // (Saved/Autosaves/PackageRestoreData.json - only a person can close it), or the process query fails.
 // Exit 0 OK / REUSED / DRY-RUN, 1 REFUSED or FAILED, 3 TIMEOUT. The last line is the verdict.
 
@@ -22,7 +25,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unl
 import { join, resolve } from 'node:path';
 import { findProjectUproject, resolveEngine } from './ue-engine.mjs';
 import { preflight, projectInfo } from './ue-project.mjs';
-import { canLaunch, claim, portOwner, snapshot, whoAmI } from './ue-owner.mjs';
+import { alongsideMemoryFloor, canLaunch, claim, freeMemory, portOwner, snapshot, whoAmI } from './ue-owner.mjs';
 import { LaunchSwitch } from './ue-pyremote.mjs';
 
 const argv = process.argv.slice(2);
@@ -41,7 +44,7 @@ function verdict(outcome, text, code) {
 if (flag('--help') || flag('-h')) {
 	const { readFileSync } = await import('node:fs');
 	const { fileURLToPath } = await import('node:url');
-	const head = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 18);
+	const head = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 21);
 	console.log(head.map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
 	process.exit(0);
 }
@@ -68,12 +71,16 @@ const pf = await preflight(info, { probe: false });
 const panel = pf.verdicts.find((v) => v.startsWith('RESTORE PANEL'));
 const snap = snapshot();
 const me = snap ? whoAmI(snap) : null;
-const rule = snap ? canLaunch(snap, me, info.project, { alongside: flag('--alongside') }) : { ok: false, reason: 'the process query failed - nobody can tell whose editors run here; not starting one blind' };
+const memory = freeMemory();
+const rule = snap ? canLaunch(snap, me, info.project, { alongside: flag('--alongside'), headless, memory }) : { ok: false, reason: 'the process query failed - nobody can tell whose editors run here; not starting one blind' };
 
 console.log(`project : ${info.name} (${info.project})`);
 console.log(`server  : ${info.serverKind}, ${info.url}, auto start ${info.autoStart.value} (${info.autoStart.from})`);
 for (const w of pf.verdicts) console.log(`preflight: ${w}`);
 console.log(`owner   : ${me ? `claude pid ${me.pid}` : 'no claude.exe above this process - the editor cannot be recorded as this session\'s'}`);
+const floor = alongsideMemoryFloor({ headless });
+const gb = (x) => (x == null ? '?' : `${x.toFixed(1)} GB`);
+console.log(`memory  : free RAM ${gb(memory?.ramGb)}, commit ${gb(memory?.commitGb)} (next to another editor a ${headless ? 'headless' : 'GUI'} one needs ${gb(floor.ramGb)} / ${gb(floor.commitGb)})`);
 console.log(`rule    : ${rule.ok ? 'may launch' : rule.reason}`);
 console.log(`command : ${shown}`);
 if (info.serverKind === 'none') console.log('WARNING: the ModelContextProtocol plugin is not on in this project - the editor starts without an MCP server (Python Remote Execution still works)');

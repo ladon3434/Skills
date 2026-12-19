@@ -427,6 +427,7 @@ try {
 				{ p: 502, q: 1, n: 'UnrealEditor.exe', c: `"C:\\UE\\UnrealEditor.exe" "${join(other, 'O.uproject')}"`, s: ft(1e12 + 3) },
 			],
 			listeners,
+			memory: { ramGb: 16, commitGb: 24 },
 		}));
 		return { UE_OWNER_FIXTURE: f };
 	};
@@ -438,6 +439,8 @@ try {
 	check(pre(`& "C:\\UE\\UnrealEditor.exe" "${join(gp, 'G.uproject')}"`).code, 2, 'a second editor of the same project -> blocked');
 	check(pre(`& "C:\\UE\\UnrealEditor.exe" "${join(free, 'F.uproject')}"`, free).code, 2, 'another project\'s person editor runs -> launch waits');
 	check(pre(`& "C:\\UE\\UnrealEditor.exe" "${join(free, 'F.uproject')}" --alongside`, free).code, 0, '--alongside when the person allowed it');
+	check(pre(`& "C:\\UE\\UnrealEditor-Cmd.exe" "${join(free, 'F.uproject')}" -RenderOffScreen`, free).code, 0, 'a headless editor next to another project\'s editor passes');
+	check(pre(`& "C:\\UE\\UnrealEditor-Cmd.exe" "${join(gp, 'G.uproject')}" -RenderOffScreen`).code, 2, 'a headless second editor of the same project -> blocked');
 	check(pre('"C:\\UE\\Build.bat" GEditor Win64 Development').code, 2, 'editor build while the project\'s editor runs -> blocked');
 	check(pre('"C:\\UE\\Build.bat" FEditor Win64 Development', free).code, 0, 'editor build of a project without an editor passes');
 	check(pre('git status').code, 0, 'an unrelated command passes');

@@ -6,7 +6,8 @@
 //   - stopping an editor by pid that this session did not start (ue-owner canStop), or that is in the foreground
 //     window right now (a person is looking at it);
 //   - starting an editor while one of this project runs, or while another project's editor that is not ours runs
-//     (one editor per machine unless the person allowed --alongside / UE_ALONGSIDE=1);
+//     (one editor per machine unless the person allowed --alongside / UE_ALONGSIDE=1; a headless UnrealEditor-Cmd
+//     may go next to another project's editor) or without free memory for a second editor next to a running one;
 //   - building while this project's editor holds the DLLs, or while a build that is not ours runs.
 // PreToolUse  mcp__<server>__*    refuses a call whose port is answered by another project's editor. (Python into an
 //                                 editor goes through ue-pyremote.mjs, which asks for the person's OK itself.)
@@ -104,7 +105,7 @@ export function classify(command) {
 	out.killByImage = killsByImage(text);
 
 	const launchRe = /(?:^|[;&|\n(]\s*)(?:&\s*|start-process\s+(?:-filepath\s+)?|start\s+(?:""\s+)?|call\s+)?(?:"(?:[^"]*[\\/])?unrealeditor(?:-cmd)?(?:\.exe)?"|'(?:[^']*[\\/])?unrealeditor(?:-cmd)?(?:\.exe)?'|[^\s"';&|]*?unrealeditor(?:-cmd)?(?:\.exe)?)(?=\s|$)/i;
-	if (!out.killByImage && !out.killPids.length && launchRe.test(text)) out.launch = { uproject: uprojectOfCmd(text) };
+	if (!out.killByImage && !out.killPids.length && launchRe.test(text)) out.launch = { uproject: uprojectOfCmd(text), headless: /unrealeditor-cmd/i.test(text) };
 
 	if (/build\.(?:bat|sh)\b|unrealbuildtool|\brunuat\b|\b[\w-]*compile[\w-]*\.(?:cmd|bat)\b/i.test(text)) {
 		const target = text.match(/build\.(?:bat|sh)["']?\s+["']?(\w+)/i)?.[1];
@@ -159,7 +160,7 @@ function preBash(payload) {
 	if (c.launch) {
 		const proj = c.launch.uproject ? resolve(c.launch.uproject, '..') : root;
 		if (proj) {
-			const v = canLaunch(snap, me, proj, { alongside: c.alongside });
+			const v = canLaunch(snap, me, proj, { alongside: c.alongside, headless: c.launch.headless });
 			if (!v.ok) block(`editor-guard: not starting an editor - ${v.reason}`);
 		}
 	}

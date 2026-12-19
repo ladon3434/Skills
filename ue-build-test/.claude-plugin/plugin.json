@@ -1,6 +1,6 @@
 {
   "name": "ue-build-test",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Build and run UE automation tests without the editor window: incremental and full builds, Game/Shipping gate, test authoring, flaky-test quarantine",
   "author": {
     "name": "Roman Kovrigin"

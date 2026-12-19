@@ -146,8 +146,12 @@ with the pid and start time of the editor and of the owner session. When the ses
 | no marker / command line unreadable | a person's | nothing: ask |
 
 Machine limits: while an editor that is not mine (any project) or someone else's build runs, my editor is not
-started — wait; next to another project's editor only when the person said so (`--alongside`). A second editor of
-the same project — never: it gets no MCP port and fights over the same files. A build waits for someone else's
+started — wait; a GUI editor next to another project's editor only when the person said so (`--alongside`), a
+headless one (`UnrealEditor-Cmd`, `ue-launch-editor --headless`) without asking: it has no window to mix up with the
+person's and needs only its own port. Either one next to a running editor needs free memory for both: 6 GB of RAM
+and 8 GB of commit charge for a headless editor, 8 and 12 for a GUI one (`UE_ALONGSIDE_MIN_RAM_GB`,
+`UE_ALONGSIDE_MIN_COMMIT_GB`); below that it waits. A second editor of the same project — never: it gets no MCP
+port and fights over the same files. A build waits for someone else's
 build and does not run while this project's editor is open (the Game target is not blocked by editors). A build
 needs no marker: it runs inside the call, and its process tree reaches its own `claude.exe`.
 

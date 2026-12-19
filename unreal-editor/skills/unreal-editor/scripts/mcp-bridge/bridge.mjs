@@ -235,7 +235,8 @@ async function launchGuard() {
 		const others = editors(snap, me).filter((e) => e.state !== 'mine');
 		return others.length ? { refuse: `an editor that is not ours runs (pid ${others.map((e) => e.pid).join(', ')}) and the bridge has no project to judge it - not starting a second one` } : { go: true };
 	}
-	const v = canLaunch(snap, me, Info.project);
+	// The default launch is headless: it may go next to another project's editor when the memory allows.
+	const v = canLaunch(snap, me, Info.project, { headless: LaunchMode === 'default' });
 	if (v.ok) return { go: true };
 	if (v.reuse) return { wait: v.reason };
 	return { refuse: v.reason };

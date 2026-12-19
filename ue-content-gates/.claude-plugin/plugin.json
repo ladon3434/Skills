@@ -1,6 +1,6 @@
 {
   "name": "ue-content-gates",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Offline UE content checks: .uasset headers, which assets use a C++ symbol, forbidden references, /Game paths in C++, cook verification",
   "author": {
     "name": "Roman Kovrigin"
