@@ -1,5 +1,6 @@
 {
   "name": "ue-release",
+  "version": "1.0.0",
   "description": "UE pre-release pass: project metadata, branding, debug code stripped from Shipping, bundled PSO cache, localization coverage, then the project's own packaging command",
   "author": {
     "name": "Roman Kovrigin"

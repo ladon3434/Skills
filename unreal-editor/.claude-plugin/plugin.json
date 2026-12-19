@@ -1,5 +1,6 @@
 {
   "name": "unreal-editor",
+  "version": "1.0.0",
   "description": "Drive a live Unreal Editor with Epic's own tools: unreal-mcp toolsets and Python Remote Execution - launch, PIE, asset and level edits, screenshots, log checks, Live Coding, Python inspection of PIE",
   "author": {
     "name": "Roman Kovrigin"

@@ -1,5 +1,6 @@
 {
   "name": "devping",
+  "version": "1.0.0",
   "description": "Pings to the phone from Claude Code windows through ntfy: a window that waits for an answer or has finished sends only its name and that kind; per-project topics, nothing written into the project",
   "author": {
     "name": "Roman Kovrigin"

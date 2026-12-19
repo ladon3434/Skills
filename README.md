@@ -17,7 +17,9 @@ claude plugin install code-analysis@ue-skills --scope local
 claude plugin install ue-build-test@ue-skills --scope local
 ```
 
-Then a new session and `ue-doctor` in it (the agent runs it, or `! ue-doctor`): every `[FAIL]` line names its fix.
+Turn on the marketplace's auto-update once: `/plugin` → Marketplaces → `ue-skills` → Enable auto-update (a project
+can do it for everyone with `"autoUpdate": true` on its `extraKnownMarketplaces` entry). Then a new session and
+`ue-doctor` in it (the agent runs it, or `! ue-doctor`): every `[FAIL]` line names its fix.
 Add the rest by task from the table below: `unreal-editor` for a live editor, `ue-content-gates` for content
 checks, `ue-release` before a release, `ue-cpp-authoring` / `ue-gas` / `ue-systems` for writing code.
 
@@ -47,10 +49,12 @@ ignore. Do not use `--scope project`: it writes `.claude/settings.json`, which i
 whole machine is switched off in one project with `claude plugin disable <plugin>@ue-skills --scope local` from that
 project's folder. Remove: `claude plugin uninstall <plugin>@ue-skills`.
 
-**Update**: `claude plugin marketplace update ue-skills`, then `claude plugin update <plugin>@ue-skills` (or turn on
-the marketplace's auto-update in `/plugin` → Marketplaces). A plugin's version is the repository commit: no
-`plugin.json` carries a `version` on purpose — a fixed one pins the plugin and updates skip every commit until it
-is bumped.
+**Update**: with the marketplace's auto-update on (`/plugin` → Marketplaces), Claude Code fetches new versions by
+itself a few minutes into a session; they load at the next session or `/reload-plugins`. By hand:
+`claude plugin marketplace update ue-skills`, then `claude plugin update <plugin>@ue-skills --scope local`. Every
+plugin carries a `version` (1.2.3) in its `plugin.json`, raised with every change of the plugin: Claude Code updates a
+plugin only when its version changes, and a project can compare the installed version with the `plugin.json` on
+GitHub at session start.
 
 **Do not remove the marketplace** to reinstall it or to switch its source between GitHub and a local clone:
 `claude plugin marketplace remove ue-skills` uninstalls every `ue-skills` plugin in every project on the machine and
@@ -103,7 +107,7 @@ Node 18+, some skills Python 3; the machine check is `ue-doctor` from `ue-workst
 
 ```
 <plugin>/
-  .claude-plugin/plugin.json   name, description, dependencies
+  .claude-plugin/plugin.json   name, version, description, dependencies
   skills/<skill>/SKILL.md      the skill with its references/, scripts/, templates/
   hooks/hooks.json             hooks (live while the plugin is enabled)
   agents/*.md                  subagents
@@ -113,12 +117,18 @@ Node 18+, some skills Python 3; the machine check is `ue-doctor` from `ue-workst
 
 Editing a skill: with the marketplace added from a local clone, plugins are read in place from the clone — an edit
 takes effect at the next session or `/reload-plugins`, no reinstall. Users who added the marketplace from GitHub
-get it after a commit is pushed, through `claude plugin marketplace update ue-skills` and
-`claude plugin update <plugin>@ue-skills`. Validate manifests with `claude plugin validate <folder>`.
+get it after a commit with a raised `version` is pushed: by auto-update, or through
+`claude plugin marketplace update ue-skills` and `claude plugin update <plugin>@ue-skills`.
+
+**Versions**: every change of a plugin raises the `version` in its `plugin.json` — the patch number for a fix or a
+wording, the minor one for a new skill, command or option, the major one when something a project relies on is
+removed or renamed. A change of a shared module raises every plugin that carries a copy. The version lives in
+`plugin.json` only, never in the marketplace entry: Claude Code takes the `plugin.json` one silently. Validate manifests with `claude plugin validate <folder>`.
 
 Before a commit: `node scripts/repo-check.mjs [<another marketplace dir>]` — shared modules (`ue-engine.mjs`, `ue-proc.mjs`,
 `ue-owner.mjs`, `ue-pyremote.mjs`) are one file copied into every plugin that needs them, the master in
-`ue-workstation`; the check fails on a copy that differs, an unknown dependency, a `version` field, a skill
+`ue-workstation`; the check fails on a copy that differs, an unknown dependency, a plugin without a `version` or with one in its
+marketplace entry, a plugin changed against `origin/main` whose `version` is not raised, a skill
 description over 1024 characters, a marketplace description that differs from the plugin's, a hook, `.cmd` wrapper
 or `bin/` shim that points at a missing file. Then `node scripts/run-tests.mjs` — every offline test of the plugins
 in one run (no editor, no build, no network; about two minutes).

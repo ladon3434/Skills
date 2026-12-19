@@ -1,5 +1,6 @@
 {
   "name": "ue-gas",
+  "version": "1.0.0",
   "description": "Gameplay Ability System in UE 5.x: feature cheatsheets, GAS code review checklist, mechanics reference (working digest + tranek's GASDocumentation) with 5.5+ corrections",
   "author": {
     "name": "Roman Kovrigin"

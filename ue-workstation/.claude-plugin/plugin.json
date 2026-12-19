@@ -1,5 +1,6 @@
 {
   "name": "ue-workstation",
+  "version": "1.0.0",
   "description": "Claude Code harness for UE projects: safety hooks (editor ownership, no tree-rewriting git while the editor is open, clang-format), templates, doctor, safe-pull, clangd hygiene",
   "author": {
     "name": "Roman Kovrigin"

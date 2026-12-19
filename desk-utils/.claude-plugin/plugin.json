@@ -1,5 +1,6 @@
 {
   "name": "desk-utils",
+  "version": "1.0.0",
   "description": "Windows desktop helpers: read/write the clipboard, capture the screen, print markdown/HTML to PDF via headless Chrome or Edge",
   "author": {
     "name": "Roman Kovrigin"
