@@ -115,7 +115,7 @@ export function listEditorProcesses(env = process.env) {
 	let json;
 	try {
 		json = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-			"Get-CimInstance Win32_Process -Filter \"Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'\" | Select-Object Name,ProcessId,CommandLine,@{n='Start';e={if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}}} | ConvertTo-Json -Compress"],
+			"[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'\" | Select-Object Name,ProcessId,@{n='CommandLine';e={if($_.CommandLine){$_.CommandLine -replace '[\\x00-\\x1f]', ' '}}},@{n='Start';e={if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}}} | ConvertTo-Json -Compress"],
 		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000 });
 	} catch {
 		return null;

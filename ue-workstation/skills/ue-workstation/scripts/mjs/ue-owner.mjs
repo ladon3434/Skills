@@ -40,7 +40,7 @@
 // Tests: UE_OWNER_FIXTURE=<file.json> replaces the live process table ({processes: [{p,q,n,c,s}], listeners:
 // {port: pid}, foreground: pid}); `s` is a Windows FILETIME like the live query returns.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,7 +78,7 @@ export function snapshot(env = process.env) {
 	} else if (IsWindows) {
 		try {
 			const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-				'Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{p=$_.ProcessId;q=$_.ParentProcessId;n=$_.Name;c=$_.CommandLine;s=if($_.CreationDate){$_.CreationDate.ToFileTimeUtc()}else{0}} } | ConvertTo-Json -Compress'],
+				'[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{p=$_.ProcessId;q=$_.ParentProcessId;n=$_.Name;c=if($_.CommandLine){$_.CommandLine -replace "[\\x00-\\x1f]", " "}else{$null};s=if($_.CreationDate){$_.CreationDate.ToFileTimeUtc()}else{0}} } | ConvertTo-Json -Compress'],
 			{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 30000, maxBuffer: 64 << 20 });
 			raw = JSON.parse(out.trim() || '[]');
 		} catch {
@@ -509,6 +509,15 @@ export function selftest() {
 	pruneMarkers(B, snap.filter((p) => p.pid !== 303));
 	eq(existsSync(join(B, MarkerDirName, '303.json')), false, 'a marker of a gone editor is pruned');
 	rmSync(root, { recursive: true, force: true });
+
+	if (IsWindows) {
+		const token = `ue-owner-live-${process.pid}`;
+		const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', `${token} \u2192 \u00e9`], { stdio: 'ignore', windowsHide: true });
+		const live = snapshot({});
+		child.kill();
+		eq(Array.isArray(live), true, 'the live query parses with a non-ASCII command line on the machine');
+		eq(Boolean(live?.find((p) => p.pid === child.pid)?.cmd?.includes(`${token} \u2192 \u00e9`)), true, 'a non-ASCII command line comes back intact');
+	}
 
 	const here = fileURLToPath(import.meta.url);
 	const repo = resolve(dirname(here), '..', '..', '..', '..', '..'); // <plugin>/skills/<skill>/scripts/mjs
