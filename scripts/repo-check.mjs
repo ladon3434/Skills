@@ -6,11 +6,11 @@
 //   [CPY] a shared module that differs from its master. Plugins install on their own, so a module several of them
 //         need is COPIED into each; the copies must stay one file. Master: ue-workstation/skills/ue-workstation/
 //         scripts/mjs/<module>. Change the master, then copy it over every copy.
-//   [VER] a plugin of this marketplace whose plugin.json has no `version` of the form 1.2.3, or whose marketplace
+//   [VER] a plugin of a checked marketplace whose plugin.json has no `version` of the form 1.2.3, or whose marketplace
 //         entry carries a `version` too (Claude Code takes the plugin.json's silently; one place only). The version
 //         is what Claude Code compares to update a plugin, and what a project's session-start check compares to the
 //         plugin.json on GitHub.
-//   [BMP] a plugin of this marketplace with files changed against origin/main (committed, staged, unstaged or
+//   [BMP] a plugin of a checked marketplace with files changed against its repo's origin/main (committed, staged, unstaged or
 //         untracked) and a `version` not above the one on origin/main: users would never get the change.
 //   [DEP] a plugin.json dependency that is no plugin of the checked marketplaces
 //   [DSC] a SKILL.md description over 1024 characters (the loader cuts it; the tail - often the triggers - is lost)
@@ -100,25 +100,30 @@ function semver(v) {
 }
 const above = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
-/** git in this repo; null when git or the ref is not there (no clone, a shallow CI checkout without origin/main). */
-function git(...args) {
+/** git in the repo `root`; null when git or the ref is not there (no clone, a shallow CI checkout without origin/main). */
+function git(root, ...args) {
 	try {
-		return execFileSync('git', ['-C', Here, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+		return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 	} catch {
 		return null;
 	}
 }
-const Base = git('rev-parse', '--verify', '-q', 'origin/main') ? 'origin/main' : null;
+const bases = new Map();
+const baseOf = (root) => {
+	if (!bases.has(root)) bases.set(root, git(root, 'rev-parse', '--verify', '-q', 'origin/main') ? 'origin/main' : null);
+	return bases.get(root);
+};
 
-/** [BMP]: files of the plugin changed against origin/main, version not raised above origin/main's. */
-function bumpCheck(p) {
+/** [BMP]: files of the plugin changed against its repo's origin/main, version not raised above origin/main's. */
+function bumpCheck(root, p) {
+	const Base = baseOf(root);
 	if (!Base) return;
-	const dir = relative(Here, p.dir).replace(/\\/g, '/');
-	const changed = (git('diff', '--name-only', Base, '--', dir) ?? '') + (git('ls-files', '--others', '--exclude-standard', '--', dir) ?? '');
+	const dir = relative(root, p.dir).replace(/\\/g, '/');
+	const changed = (git(root, 'diff', '--name-only', Base, '--', dir) ?? '') + (git(root, 'ls-files', '--others', '--exclude-standard', '--', dir) ?? '');
 	if (!changed.trim()) return;
 	let before = null;
 	try {
-		before = semver(JSON.parse(git('show', `${Base}:${dir}/.claude-plugin/plugin.json`) ?? 'null')?.version);
+		before = semver(JSON.parse(git(root, 'show', `${Base}:${dir}/.claude-plugin/plugin.json`) ?? 'null')?.version);
 	} catch {}
 	const now = semver(p.manifest.version);
 	// A plugin new on origin/main, or the first versioned commit: nothing to compare with.
@@ -135,14 +140,12 @@ for (const { root, plugins: list } of all) {
 	for (const p of list) {
 		if (p.manifest) {
 			// The version is set by hand and raised with every change (see [BMP]): Claude Code updates a plugin only
-			// when it changes, and a project compares it with the plugin.json on GitHub. Only this marketplace.
-			if (root === Here) {
-				if (!semver(p.manifest.version)) say('VER', p.pj, `no "version" of the form 1.2.3 - add one`);
-				if (p.entryVersion !== undefined) {
-					say('VER', join(root, '.claude-plugin', 'marketplace.json'), `${p.name}: the entry carries "version" - keep it in plugin.json only`);
-				}
-				bumpCheck(p);
+			// when it changes, and a project compares it with the plugin.json on GitHub. Every checked marketplace.
+			if (!semver(p.manifest.version)) say('VER', p.pj, `no "version" of the form 1.2.3 - add one`);
+			if (p.entryVersion !== undefined) {
+				say('VER', join(root, '.claude-plugin', 'marketplace.json'), `${p.name}: the entry carries "version" - keep it in plugin.json only`);
 			}
+			bumpCheck(root, p);
 			for (const d of p.manifest.dependencies ?? []) {
 				const name = typeof d === 'string' ? d : d?.name;
 				if (!known.has(name)) say('DEP', p.pj, `depends on "${name}", which no checked marketplace has`);
